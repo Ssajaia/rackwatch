@@ -8,6 +8,7 @@ public static class Mqtt
 {
     const string Topic = "rackwatch/room1/";
     static readonly IMqttClient Client = new MqttClientFactory().CreateMqttClient();
+    static string BrokerHost => Environment.GetEnvironmentVariable("RACKWATCH_BROKER_HOST") ?? "localhost";
     static DateTime lastSeen;
 
     public static Action<Status>? OnStatus;
@@ -56,7 +57,7 @@ public static class Mqtt
     static async Task KeepConnected()
     {
         var options = new MqttClientOptionsBuilder()
-            .WithTcpServer("localhost", 1883)
+            .WithTcpServer(BrokerHost, 1883)
             .WithCredentials("desktop", "desktoppass")
             .WithClientId("rackwatch-desktop")
             .Build();

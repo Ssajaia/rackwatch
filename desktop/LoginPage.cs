@@ -1,61 +1,106 @@
 namespace RackWatch;
 
-public class LoginPage : ContentPage
+public sealed class LoginPage : Form
 {
-    readonly Entry nameEntry = new() { Placeholder = "Username" };
-    readonly Entry passwordEntry = new() { Placeholder = "Password", IsPassword = true };
-    readonly Label error = Ui.Label(size: 13, color: Ui.Red);
+    private readonly TextBox nameEntry = new() { PlaceholderText = "Username", Dock = DockStyle.Top };
+    private readonly TextBox passwordEntry = new() { PlaceholderText = "Password", UseSystemPasswordChar = true, Dock = DockStyle.Top };
+    private readonly Label error = new() { ForeColor = Color.Firebrick, AutoSize = true, Visible = false };
 
-    string UserName => nameEntry.Text?.Trim() ?? "";
-    string Password => passwordEntry.Text ?? "";
+    private string UserName => nameEntry.Text.Trim();
+    private string Password => passwordEntry.Text;
 
     public LoginPage()
     {
-        BackgroundColor = Ui.Background;
-        error.IsVisible = false;
-        passwordEntry.Completed += (_, _) => SignIn();
+        Text = "RackWatch";
+        StartPosition = FormStartPosition.CenterScreen;
+        ClientSize = new Size(460, 400);
+        MinimumSize = new Size(420, 360);
+        BackColor = Color.FromArgb(244, 246, 250);
+        Font = new Font("Segoe UI", 10);
 
-        var card = Ui.Card(new VerticalStackLayout
+        var card = new TableLayoutPanel
         {
-            Spacing = 12,
-            Children =
-            {
-                new VerticalStackLayout
-                {
-                    Spacing = 2,
-                    Margin = new Thickness(0, 0, 0, 12),
-                    Children = { Ui.Label("RackWatch", 28, bold: true), Ui.Label("Server room monitoring", color: Ui.Muted) }
-                },
-                nameEntry,
-                passwordEntry,
-                error,
-                Ui.Button("Sign in", SignIn),
-                Ui.Button("Create account", Register, primary: false)
-            }
-        }, padding: 32);
-        card.WidthRequest = 380;
-        card.HorizontalOptions = card.VerticalOptions = LayoutOptions.Center;
-        Content = card;
+            ColumnCount = 1,
+            RowCount = 6,
+            Dock = DockStyle.Fill,
+            Padding = new Padding(42, 34, 42, 34),
+            BackColor = Color.White
+        };
+        card.RowStyles.Add(new RowStyle(SizeType.Absolute, 76));
+        card.RowStyles.Add(new RowStyle(SizeType.Absolute, 46));
+        card.RowStyles.Add(new RowStyle(SizeType.Absolute, 46));
+        card.RowStyles.Add(new RowStyle(SizeType.Absolute, 34));
+        card.RowStyles.Add(new RowStyle(SizeType.Absolute, 48));
+        card.RowStyles.Add(new RowStyle(SizeType.Absolute, 48));
+
+        card.Controls.Add(new Label
+        {
+            Text = "RackWatch\nServer room monitoring",
+            Dock = DockStyle.Fill,
+            Font = new Font("Segoe UI", 15, FontStyle.Bold),
+            ForeColor = Color.FromArgb(17, 24, 39),
+            TextAlign = ContentAlignment.MiddleLeft
+        }, 0, 0);
+        card.Controls.Add(nameEntry, 0, 1);
+        card.Controls.Add(passwordEntry, 0, 2);
+        card.Controls.Add(error, 0, 3);
+        card.Controls.Add(CreateButton("Sign in", SignIn, true), 0, 4);
+        card.Controls.Add(CreateButton("Create account", Register, false), 0, 5);
+
+        var host = new Panel { Dock = DockStyle.Fill, Padding = new Padding(18), BackColor = BackColor };
+        host.Controls.Add(card);
+        Controls.Add(host);
+        AcceptButton = (Button)card.GetControlFromPosition(0, 4)!;
+        passwordEntry.KeyDown += (_, e) => { if (e.KeyCode == Keys.Enter) SignIn(); };
     }
 
-    void SignIn()
+    private void SignIn()
     {
-        if (Db.Login(UserName, Password)) Open();
+        if (Db.Login(UserName, Password)) OpenDashboard();
         else Fail("Wrong username or password");
     }
 
-    void Register()
+    private void Register()
     {
         if (UserName.Length < 3 || Password.Length < 4) Fail("Use at least 3 letters for the name and 4 for the password");
         else if (!Db.Register(UserName, Password)) Fail("This username already exists");
-        else Open();
+        else OpenDashboard();
     }
 
-    void Fail(string message)
+    private void Fail(string message)
     {
         error.Text = message;
-        error.IsVisible = true;
+        error.Visible = true;
     }
 
-    static void Open() => Application.Current!.Windows[0].Page = new MainPage();
+    private void OpenDashboard()
+    {
+        Mqtt.Start();
+        Hide();
+        using var dashboard = new MainPage();
+        dashboard.ShowDialog(this);
+        Show();
+        passwordEntry.Clear();
+    }
+
+    private static Button CreateButton(string text, Action action, bool primary) => new Button
+    {
+        Text = text,
+        Dock = DockStyle.Fill,
+        Margin = new Padding(0, 4, 0, 4),
+        FlatStyle = FlatStyle.Flat,
+        BackColor = primary ? Color.FromArgb(17, 24, 39) : Color.White,
+        ForeColor = primary ? Color.White : Color.FromArgb(17, 24, 39),
+        UseVisualStyleBackColor = false,
+        Cursor = Cursors.Hand
+    }.Tap(action);
+}
+
+internal static class ControlExtensions
+{
+    public static T Tap<T>(this T control, Action action) where T : Control
+    {
+        control.Click += (_, _) => action();
+        return control;
+    }
 }
