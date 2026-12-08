@@ -18,3 +18,5 @@ IoT server-rack monitoring: a virtual/real ESP32 publishes sensor data over MQTT
 Default passwords: `esp32pass`, `desktoppass`, `phonepass`. To change them, edit the broker commands below, `simulator.py` and `Mqtt.cs`.
 
 Data is stored in `Documents\RackWatch`: `users.json` (SHA-256 password hashes) and `history.db` (tables `readings`, `alerts`).
+
+TODO: finish the application, tests are fine, connect to real esp32, data fetching.
