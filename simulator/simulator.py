@@ -1,14 +1,21 @@
-"""RackWatch virtual ESP32: same MQTT topics, JSON and safety rules as the real board."""
+"""RackWatch virtual ESP32: the same web server, JSON and safety rules as the real board.
+Like the board, it also sends its status to the RackWatch server for the phone app."""
+import base64
 import json
+import socket
+import threading
 import time
 import tkinter as tk
+import urllib.error
+import urllib.request
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from tkinter import ttk
 
-import paho.mqtt.client as mqtt
-
-HOST, PORT = "localhost", 1883
-USER, PASSWORD = "esp32", "esp32pass"
-TOPIC = "rackwatch/room1/"
+PORT = 8080            # the real board uses port 80
+PASSWORD = "rackpass"  # the same password as BOARD_PASSWORD on the ESP32
+SERVER_URL = "http://localhost:8000"  # the RackWatch server, e.g. "https://your-app.onrender.com"; "" = off
+BOARD_KEY = "board-key"               # the same as BOARD_KEY on the server
+AUTH = "Basic " + base64.b64encode(f"rackwatch:{PASSWORD}".encode()).decode()
 LEVELS = ("none", "warning", "critical")
 
 
@@ -63,10 +70,82 @@ class Board:
         return status, alerts
 
 
+class Api(BaseHTTPRequestHandler):
+    """GET /status, POST /reset, POST /test_vent and POST /users, like the ESP32's web server."""
+    sim = None
+
+    def do_GET(self):
+        if self.path == "/status":
+            self.answer(lambda: json.dumps(self.sim.snapshot), "application/json")
+        else:
+            self.send_error(404)
+
+    def do_POST(self):
+        body = self.rfile.read(int(self.headers.get("Content-Length") or 0))
+        if self.path in ("/reset", "/test_vent"):
+            self.answer(lambda: self.sim.command(self.path[1:]))
+        elif self.path == "/users":
+            self.answer(lambda: self.sim.add_accounts(body))
+        else:
+            self.send_error(404)
+
+    def answer(self, body, kind="text/plain"):
+        if self.sim.offline:
+            self.send_error(503)
+            return
+        if self.headers.get("Authorization") != AUTH:  # wrong or missing board password
+            self.send_response(401)
+            self.send_header("WWW-Authenticate", 'Basic realm="RackWatch"')
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return
+        data = body().encode()
+        self.send_response(200)
+        self.send_header("Content-Type", kind)
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+        self.sim.last_request = time.strftime("%H:%M:%S")
+
+    def log_message(self, *args):  # no console line for every request
+        pass
+
+
+def cloud(sim):
+    """Like the board's cloud module: every 2 s sends the status to the server and runs the commands it returns."""
+    while True:
+        time.sleep(2)
+        if sim.offline:
+            sim.server_state = "paused"
+            continue
+        upload = {**sim.snapshot, "users": list(sim.accounts.values())}
+        request = urllib.request.Request(SERVER_URL.rstrip("/") + "/board", json.dumps(upload).encode(),
+                                         {"Authorization": "Bearer " + BOARD_KEY, "Content-Type": "application/json"})
+        try:
+            with urllib.request.urlopen(request, timeout=8) as answer:
+                for name in json.load(answer).get("commands", []):
+                    sim.command(name)
+            sim.server_state = "connected"
+        except urllib.error.HTTPError as e:
+            sim.server_state = "wrong BOARD_KEY" if e.code == 401 else f"error {e.code}"
+        except Exception:  # never let a network problem stop the uploads
+            sim.server_state = "can't reach " + SERVER_URL
+
+
+def local_ip():
+    """The laptop's address on the Wi-Fi, for a desktop app on another laptop."""
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+        try:
+            s.connect(("10.255.255.255", 1))  # sends nothing, only picks the network card
+            return s.getsockname()[0]
+        except OSError:
+            return "127.0.0.1"
+
+
 class Simulator:
     def __init__(self, root):
         self.root, self.board = root, Board()
-        self.pressed, self.job, self.link = 0.0, "", "Connecting to broker..."
+        self.pressed, self.job = 0.0, ""
         self.temp, self.hum = tk.DoubleVar(value=24.0), tk.IntVar(value=45)
         self.flame, self.leak, self.fault, self.paused = (tk.BooleanVar() for _ in range(4))
 
@@ -100,32 +179,26 @@ class Simulator:
         self.info = ttk.Label(root, padding=(16, 0, 16, 12), foreground="gray")
         self.info.grid(row=1, column=0, columnspan=2, sticky="w")
 
-        self.client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2, "rackwatch-sim")
-        self.client.username_pw_set(USER, PASSWORD)
-        self.client.will_set(TOPIC + "online", "offline", qos=1, retain=True)
-        self.client.on_connect, self.client.on_disconnect = self.on_connect, self.on_disconnect
-        self.client.on_message = self.on_message
-        self.client.connect_async(HOST, PORT)
-        self.client.loop_start()
+        # Read by the web server thread: replaced as a whole every 2 s
+        self.snapshot, self.alerts, self.last_id = {}, [], 0
+        self.offline, self.last_request, self.address = False, "none yet", local_ip()
+        self.server_state = "off" if not SERVER_URL else "connecting..."
+        self.accounts = {}  # from the desktop app; sent to the server for the phone app
         self.tick()
 
-    def on_connect(self, client, userdata, flags, reason, properties):
-        if reason.is_failure:
-            self.link = f"Broker refused: {reason}"
-            return
-        self.link = f"Connected to {HOST}:{PORT}"
-        client.publish(TOPIC + "online", "online", qos=1, retain=True)
-        client.subscribe(TOPIC + "cmd", qos=1)
-
-    def on_disconnect(self, client, userdata, flags, reason, properties):
-        self.link = "Disconnected, retrying..."
-
-    def on_message(self, client, userdata, msg):
-        command = msg.payload.decode()
-        if command == "reset":
+    def command(self, name):
+        """Called when an app presses a button (from the web server or the RackWatch server)."""
+        if name == "reset":
             self.board.reset()
-        elif command == "test_vent":
+        else:
             self.board.vent_test = time.time() + 3
+        return "ok"
+
+    def add_accounts(self, body):
+        """POST /users from the desktop app: like the board, adds or updates the accounts."""
+        new = {u["name"]: {"name": u["name"], "password": u.get("password") or ""} for u in json.loads(body)}
+        self.accounts = {**self.accounts, **new}  # replaced as a whole: the server thread reads it
+        return "ok"
 
     def press(self, _):
         self.pressed = time.time()
@@ -141,10 +214,11 @@ class Simulator:
         self.root.after(2000, self.tick)
         status, alerts = self.board.update(round(self.temp.get(), 1), self.hum.get(),
                                            self.flame.get(), self.leak.get(), self.fault.get())
-        if not self.paused.get():
-            self.client.publish(TOPIC + "status", json.dumps(status), retain=True)
-            for alert in alerts:
-                self.client.publish(TOPIC + "alert", json.dumps(alert), qos=1)
+        for alert in alerts:  # the last 10 alerts, numbered like on the board
+            self.last_id += 1
+            self.alerts = (self.alerts + [{"id": self.last_id, **alert}])[-10:]
+        self.snapshot = {**status, "alerts": self.alerts}
+        self.offline = self.paused.get()
         self.show(status)
 
     def show(self, s):
@@ -158,10 +232,15 @@ class Simulator:
             self.leds.itemconfig(led, fill=color if i == lit else "#d1d5db")
         self.relays.config(text=f"Vent relay: {'ON' if s['vent'] else 'OFF'}      "
                                 f"Power relay: {'ON' if s['power'] else 'OFF'}")
-        self.info.config(text=self.link + ("   (paused)" if self.paused.get() else ""))
+        self.info.config(text=f"Desktop app: localhost:{PORT} or {self.address}:{PORT}.   Last request: {self.last_request}"
+                              f"\nPhone app (RackWatch server): {self.server_state}, {len(self.accounts)} accounts from the desktop app"
+                              + ("   (paused)" if self.offline else ""))
 
 
 if __name__ == "__main__":
     window = tk.Tk()
-    Simulator(window)
+    Api.sim = Simulator(window)
+    threading.Thread(target=ThreadingHTTPServer(("", PORT), Api).serve_forever, daemon=True).start()
+    if SERVER_URL:
+        threading.Thread(target=cloud, args=(Api.sim,), daemon=True).start()
     window.mainloop()

@@ -1,0 +1,7 @@
+# Wokwi Library List
+ArduinoJson
+DHT sensor library
+Adafruit Unified Sensor
+Adafruit SSD1306
+Adafruit GFX Library
+Adafruit BusIO

@@ -2,12 +2,14 @@ using System.Text.Json;
 
 namespace RackWatch;
 
-// rackwatch/room1/status, e.g. {"temp":24.6,"hum":45,"flame":false,"leak":false,"vent":false,"power":true,"state":"normal"}
-public record Status(double? Temp, double? Hum, bool Flame, bool Leak, bool Vent, bool Power, string State);
+// GET /status from the board, e.g. {"temp":24.6,"hum":45,"flame":false,"leak":false,"vent":false,"power":true,
+// "state":"normal","alerts":[{"id":1,"type":"fire","level":"critical"}]}
+public record Status(double? Temp, double? Hum, bool Flame, bool Leak, bool Vent, bool Power, string State, Alert[]? Alerts = null);
 
-// rackwatch/room1/alert, e.g. {"type":"fire","level":"critical"}
+// One alert from the board's list. Id counts up from 1 since the board started.
 public record Alert(string Type, string Level)
 {
+    public int Id { get; init; }
     public DateTime Time { get; init; } = DateTime.Now;
     public bool Critical => Level == "critical";
     public string Title => Type switch
@@ -22,8 +24,8 @@ public record Alert(string Type, string Level)
     };
 }
 
-// One account in users.json; the password is stored only as a SHA-256 hash
-public record User(string Name, string Hash);
+// One account in users.json. For now the password is kept as plain text.
+public record User(string Name, string Password);
 
 public static class Json
 {

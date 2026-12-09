@@ -1,0 +1,72 @@
+{
+  "version": 1,
+  "author": "RackWatch",
+  "editor": "wokwi",
+  "parts": [
+    { "type": "board-esp32-devkit-c-v4", "id": "esp", "top": 0, "left": 0, "attrs": {} },
+    { "type": "board-ssd1306", "id": "oled1", "top": -90, "left": 170, "attrs": { "i2cAddress": "0x3c" } },
+    { "type": "wokwi-dht22", "id": "dht1", "top": 150, "left": 260, "attrs": { "temperature": "24", "humidity": "45" } },
+    { "type": "wokwi-resistor", "id": "r3", "top": 90, "left": 160, "attrs": { "value": "220" } },
+    { "type": "wokwi-resistor", "id": "r2", "top": 110, "left": 160, "attrs": { "value": "220" } },
+    { "type": "wokwi-resistor", "id": "r1", "top": 130, "left": 160, "attrs": { "value": "220" } },
+    { "type": "wokwi-led", "id": "led3", "top": 40, "left": 250, "attrs": { "color": "red" } },
+    { "type": "wokwi-led", "id": "led2", "top": 40, "left": 290, "attrs": { "color": "yellow" } },
+    { "type": "wokwi-led", "id": "led1", "top": 40, "left": 330, "attrs": { "color": "green" } },
+    { "type": "wokwi-slide-switch", "id": "flame", "top": 40, "left": -120, "attrs": { "bounce": "0" } },
+    { "type": "wokwi-potentiometer", "id": "water", "top": 90, "left": -230, "attrs": {} },
+    { "type": "wokwi-relay-module", "id": "relay1", "top": 120, "left": -380, "attrs": {} },
+    { "type": "wokwi-relay-module", "id": "relay2", "top": 200, "left": -380, "attrs": {} },
+    { "type": "wokwi-led", "id": "fan", "top": 90, "left": -470, "attrs": { "color": "blue" } },
+    { "type": "wokwi-led", "id": "power", "top": 170, "left": -470, "attrs": { "color": "white" } },
+    { "type": "wokwi-pushbutton", "id": "btn1", "top": 260, "left": -160, "attrs": { "color": "red", "bounce": "0" } }
+  ],
+  "connections": [
+    [ "esp:TX", "$serialMonitor:RX", "", [] ],
+    [ "esp:RX", "$serialMonitor:TX", "", [] ],
+
+    [ "oled1:VCC", "esp:3V3", "red", [] ],
+    [ "oled1:GND", "esp:GND.2", "black", [] ],
+    [ "oled1:SDA", "esp:21", "green", [] ],
+    [ "oled1:SCL", "esp:22", "blue", [] ],
+
+    [ "dht1:VCC", "esp:3V3", "red", [] ],
+    [ "dht1:GND", "esp:GND.2", "black", [] ],
+    [ "dht1:SDA", "esp:4", "orange", [] ],
+
+    [ "esp:18", "r3:1", "red", [] ],
+    [ "r3:2", "led3:A", "red", [] ],
+    [ "led3:C", "esp:GND.2", "black", [] ],
+    [ "esp:17", "r2:1", "gold", [] ],
+    [ "r2:2", "led2:A", "gold", [] ],
+    [ "led2:C", "esp:GND.2", "black", [] ],
+    [ "esp:16", "r1:1", "green", [] ],
+    [ "r1:2", "led1:A", "green", [] ],
+    [ "led1:C", "esp:GND.2", "black", [] ],
+
+    [ "flame:2", "esp:35", "orange", [] ],
+    [ "flame:1", "esp:3V3", "red", [] ],
+    [ "flame:3", "esp:GND.1", "black", [] ],
+
+    [ "water:SIG", "esp:32", "violet", [] ],
+    [ "water:VCC", "esp:3V3", "red", [] ],
+    [ "water:GND", "esp:GND.1", "black", [] ],
+
+    [ "relay1:IN", "esp:26", "blue", [] ],
+    [ "relay1:VCC", "esp:5V", "red", [] ],
+    [ "relay1:GND", "esp:GND.1", "black", [] ],
+    [ "relay1:COM", "esp:3V3", "red", [] ],
+    [ "relay1:NO", "fan:A", "blue", [] ],
+    [ "fan:C", "esp:GND.1", "black", [] ],
+
+    [ "relay2:IN", "esp:25", "white", [] ],
+    [ "relay2:VCC", "esp:5V", "red", [] ],
+    [ "relay2:GND", "esp:GND.1", "black", [] ],
+    [ "relay2:COM", "esp:3V3", "red", [] ],
+    [ "relay2:NO", "power:A", "white", [] ],
+    [ "power:C", "esp:GND.1", "black", [] ],
+
+    [ "btn1:1.l", "esp:13", "green", [] ],
+    [ "btn1:2.l", "esp:GND.1", "black", [] ]
+  ],
+  "dependencies": {}
+}

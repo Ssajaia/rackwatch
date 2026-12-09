@@ -1,15 +1,21 @@
-using System.Security.Cryptography;
-using System.Text;
 using Microsoft.Data.Sqlite;
 
 namespace RackWatch;
 
-// Login accounts in users.json, measurement history in history.db (both in Documents\RackWatch)
+// Accounts in users.json, measurement history in history.db, board address in board.txt (all in Documents\RackWatch).
+// Accounts are made only here; Board.cs copies them to the board, so the phone app can sign in with them too.
 public static class Db
 {
     static readonly string Folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "RackWatch");
     static readonly string UsersFile = Path.Combine(Folder, "users.json");
+    static readonly string BoardFile = Path.Combine(Folder, "board.txt");
     static readonly string Connection = "Data Source=" + Path.Combine(Folder, "history.db");
+
+    public static string BoardAddress
+    {
+        get => File.Exists(BoardFile) ? File.ReadAllText(BoardFile).Trim() : "";
+        set => File.WriteAllText(BoardFile, value);
+    }
 
     static Db()
     {
@@ -20,14 +26,18 @@ public static class Db
             """);
     }
 
+    // Accounts saved by the older version (no plain password) are left out, so their names can be used again
+    public static List<User> Users =>
+        File.Exists(UsersFile) ? Json.Parse<List<User>>(File.ReadAllText(UsersFile)).Where(u => u.Password != null).ToList() : [];
+
     public static bool Login(string name, string password) =>
-        LoadUsers().Any(u => u.Name == name && u.Hash == Hash(password));
+        Users.Any(u => u.Name == name && u.Password == password);
 
     public static bool Register(string name, string password)
     {
-        var users = LoadUsers();
+        var users = Users;
         if (users.Any(u => u.Name == name)) return false;
-        users.Add(new User(name, Hash(password)));
+        users.Add(new User(name, password));
         File.WriteAllText(UsersFile, Json.Write(users));
         return true;
     }
@@ -48,12 +58,6 @@ public static class Db
     public static List<Alert> RecentAlerts(int count) =>
         Query($"SELECT time, type, level FROM alerts ORDER BY rowid DESC LIMIT {count}",
             r => new Alert(r.GetString(1), r.GetString(2)) { Time = DateTime.Parse(r.GetString(0)) });
-
-    static List<User> LoadUsers() =>
-        File.Exists(UsersFile) ? Json.Parse<List<User>>(File.ReadAllText(UsersFile)) : [];
-
-    static string Hash(string password) =>
-        Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(password)));
 
     static void Execute(string sql, params (string Name, object? Value)[] parameters)
     {
