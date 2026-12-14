@@ -3,31 +3,37 @@ using System.Text;
 
 namespace RackWatch;
 
-// Talks to the ESP32's web server: asks for the status every 2 s and sends commands.
-// The board decides the state; the app only shows it and stores it.
+// The part of the app that talks to the ESP32 (its web server on port 80):
+//   GET  /status     every 2 s: the board's values, state and alerts
+//   POST /reset      the "Restore power" button
+//   POST /test_vent  the "Test ventilation" button
+//   POST /users      the accounts, so the board can pass them to the server for the phone app
+// The board decides the state; the app only shows it and saves it.
 public static class Board
 {
-    const string User = "rackwatch", Password = "rackpass";
-    static readonly HttpClient Http = new(new HttpClientHandler { UseProxy = false }) { Timeout = TimeSpan.FromSeconds(1.5) };
-    static DateTime lastSeen, lastAccountsCopy;
-    static int lastAlertId = -1;  // -1 = no answer yet
+    // The password of the board's web server
+    const string User = "rackwatch";
+    const string Password = "rackpass";
+
+    static readonly HttpClient Http = CreateHttpClient();
+    static DateTime lastSeen;          // when the board answered last
+    static DateTime lastAccountsCopy;  // when the accounts were copied last
+    static int lastAlertId = -1;       // the newest alert number seen so far (-1 = no answer yet)
 
     public static string Address { get; set; } = Db.BoardAddress;
-    public static Action<Status>? OnStatus;
-    public static Action<Alert>? OnAlert;
-    public static Status? Last { get; private set; }
+    public static Status? Last { get; private set; }                // the board's last answer
+    public static Action<Status>? OnStatus;                         // MainPage: show the new values
+    public static Action<Alert>? OnAlert;                           // MainPage: add a new alert
 
-    // Online while answers keep coming (every 2 s)
+    // Online while the answers keep coming
     public static bool Online => DateTime.Now - lastSeen < TimeSpan.FromSeconds(10);
 
     public static void Start()
     {
-        Http.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Basic",
-            Convert.ToBase64String(Encoding.UTF8.GetBytes($"{User}:{Password}")));
-        _ = Task.Run(Poll);
+        Task.Run(Poll);
     }
 
-    // "reset" restores power, "test_vent" runs the ventilation for 3 s
+    // Sends a button command: "reset" or "test_vent"
     public static async Task Send(string command)
     {
         try
@@ -36,20 +42,32 @@ public static class Board
         }
         catch
         {
-            // board not reachable: the header already shows "Board offline"
+            // the board can't be reached: the header already shows "Board offline"
         }
     }
 
-    // After a new account: copy the accounts to the board with the next answer, not in a minute
-    public static void CopyAccountsSoon() => lastAccountsCopy = DateTime.MinValue;
-
-    static string Url(string path) => $"http://{Address}/{path}";
-
-    // POST /users: the board keeps the accounts and passes them to the server for the phone app
-    static async Task CopyAccounts()
+    // After a new account: copy the accounts with the next answer, not a minute later
+    public static void CopyAccountsSoon()
     {
-        var accounts = new StringContent(Json.Write(Db.Users), Encoding.UTF8, "application/json");
-        if ((await Http.PostAsync(Url("users"), accounts)).IsSuccessStatusCode) lastAccountsCopy = DateTime.Now;
+        lastAccountsCopy = DateTime.MinValue;
+    }
+
+    // One HttpClient for the whole app. It sends the board's password with every request
+    // and gives up after 1.5 s, so a missing board never blocks the app.
+    static HttpClient CreateHttpClient()
+    {
+        var handler = new HttpClientHandler { UseProxy = false };  // the board is in the local network
+        var http = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(1.5) };
+
+        byte[] login = Encoding.UTF8.GetBytes(User + ":" + Password);
+        string encoded = Convert.ToBase64String(login);
+        http.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Basic", encoded);
+        return http;
+    }
+
+    static string Url(string path)
+    {
+        return "http://" + Address + "/" + path;
     }
 
     static async Task Poll()
@@ -58,8 +76,13 @@ public static class Board
         {
             try
             {
-                Update(Json.Parse<Status>(await Http.GetStringAsync(Url("status"))));
-                if (DateTime.Now - lastAccountsCopy > TimeSpan.FromMinutes(1)) await CopyAccounts();
+                string json = await Http.GetStringAsync(Url("status"));
+                Update(Json.Parse<Status>(json));
+
+                if (DateTime.Now - lastAccountsCopy > TimeSpan.FromMinutes(1))
+                {
+                    await CopyAccounts();
+                }
             }
             catch
             {
@@ -69,6 +92,19 @@ public static class Board
         }
     }
 
+    // POST /users with all accounts as JSON
+    static async Task CopyAccounts()
+    {
+        string json = Json.Write(Db.Users);
+        var body = new StringContent(json, Encoding.UTF8, "application/json");
+        HttpResponseMessage answer = await Http.PostAsync(Url("users"), body);
+        if (answer.IsSuccessStatusCode)
+        {
+            lastAccountsCopy = DateTime.Now;
+        }
+    }
+
+    // A new answer from the board: save it, show it and pass on the new alerts
     static void Update(Status status)
     {
         lastSeen = DateTime.Now;
@@ -76,14 +112,19 @@ public static class Board
         Db.Save(status);
         OnStatus?.Invoke(status);
 
-        // New alerts have a higher id. Alerts already in the list when the app starts are skipped.
-        var alerts = status.Alerts ?? [];
-        var newest = alerts.Length > 0 ? alerts[^1].Id : 0;
+        // The board numbers its alerts 1, 2, 3, ... so a higher number means a new alert
+        Alert[] alerts = status.Alerts ?? Array.Empty<Alert>();
+        int newest = 0;
+        if (alerts.Length > 0) newest = alerts[alerts.Length - 1].Id;
+
         if (newest < lastAlertId) lastAlertId = 0;  // the board restarted and counts from 1 again
+
+        // The first answer only remembers the newest number: alerts from before the app started are skipped
         if (lastAlertId >= 0)
         {
-            foreach (var alert in alerts.Where(a => a.Id > lastAlertId))
+            foreach (Alert alert in alerts)
             {
+                if (alert.Id <= lastAlertId) continue;  // already seen
                 Db.Save(alert);
                 OnAlert?.Invoke(alert);
             }

@@ -1,9 +1,14 @@
 namespace RackWatch.WinUI;
 
-// Windows entry point required by .NET MAUI
 public partial class App : MauiWinUIApplication
 {
-    public App() => InitializeComponent();
+    public App()
+    {
+        InitializeComponent();
+    }
 
-    protected override MauiApp CreateMauiApp() => MauiProgram.CreateMauiApp();
+    protected override MauiApp CreateMauiApp()
+    {
+        return MauiProgram.CreateMauiApp();
+    }
 }
