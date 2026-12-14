@@ -1,7 +1,6 @@
-// Test 7: three LEDs. Green -> GPIO 16, yellow -> GPIO 17, red -> GPIO 18 (each through a 220 ohm resistor)
 const int GREEN = 16, YELLOW = 17, RED = 18;
 
-void light(int pin, String name) {  // one LED on for 1 s
+void light(int pin, String name) { 
   Serial.println(name);
   digitalWrite(pin, HIGH);
   delay(1000);

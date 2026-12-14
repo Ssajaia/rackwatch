@@ -1,6 +1,5 @@
-// Test 6: 2-channel relay module. IN1 -> GPIO 26 (ventilation), IN2 -> GPIO 25 (server power)
 const int VENT_PIN = 26, POWER_PIN = 25;
-const int ON = LOW, OFF = HIGH;  // most relay modules switch on with LOW
+const int ON = LOW, OFF = HIGH;
 
 void setup() {
   Serial.begin(115200);

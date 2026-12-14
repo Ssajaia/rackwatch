@@ -2,22 +2,24 @@
 #include "net.h"
 
 enum Level { NONE, WARNING, CRITICAL };
-static const char* LEVEL_NAMES[] = {"none", "warning", "critical"};
-static const char* STATES[] = {"normal", "warning", "critical"};
-static const char* MESSAGES[] = {"NORMAL", "WARNING", "CRITICAL"};
+static const char* LEVEL_NAMES[] = {"none", "warning", "critical"};  // the alert levels in the apps
+static const char* STATES[] = {"normal", "warning", "critical"};     // state() for each Level
+static const char* MESSAGES[] = {"NORMAL", "WARNING", "CRITICAL"};   // message() for each Level
 
 // Alert types and their names in the apps
 enum AlertType { FIRE, LEAK, HEAT, HUMIDITY, SENSOR_FAULT, ALERT_TYPES };
 static const char* ALERT_NAMES[] = {"fire", "leak", "heat", "humidity", "sensor_fault"};
 
-static bool cut = false;        // power relay off; stays off until reset
-static const char* reason = "";
-static bool vent = false;
-static bool ventTest = false;
+static bool cut = false;                 // power relay off; stays off until reset
+static const char* reason = "";          // why the power was cut, for the screen
+static bool vent = false;                // ventilation on because of the temperature
+static bool ventTest = false;            // the 3 s ventilation test is running
 static unsigned long ventTestStart = 0;
-static bool flame = false, leak = false, fault = false;
-static Level current = NONE;    // NONE = normal state
-static Level lastLevel[ALERT_TYPES] = {};  // last level of each alert type
+static bool flame = false;
+static bool leak = false;
+static bool fault = false;               // sensor error
+static Level current = NONE;             // NONE = normal state
+static Level lastLevel[ALERT_TYPES] = {};  // the last level of each alert type
 
 // An alert goes to the apps only when it appears or gets more severe
 static void checkAlert(AlertType type, Level level) {
@@ -70,14 +72,18 @@ void safetyUpdate(const Readings& r) {
   checkAlert(SENSOR_FAULT, fault ? WARNING : NONE);
 }
 
-bool powerOn() { return !cut; }
+bool powerOn() {
+  return !cut;
+}
 
 bool ventOn() {
-  if (ventTest && millis() - ventTestStart >= 3000) ventTest = false;
+  if (ventTest && millis() - ventTestStart >= 3000) ventTest = false;  // the 3 s test is over
   return vent || ventTest;
 }
 
-const char* state() { return STATES[current]; }
+const char* state() {
+  return STATES[current];
+}
 
 const char* message() {
   if (cut) return reason;

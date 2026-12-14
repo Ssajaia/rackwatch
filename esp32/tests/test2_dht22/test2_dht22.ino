@@ -1,7 +1,6 @@
-// Test 2: DHT22 temperature and humidity. DATA pin -> GPIO 4
-#include <DHT.h>  // library "DHT sensor library" by Adafruit
+#include <DHT.h>
 
-DHT dht(4, DHT22);  // pin 4, sensor type DHT22 (write DHT11 if you have a DHT11)
+DHT dht(4, DHT22);
 
 void setup() {
   Serial.begin(115200);
@@ -9,10 +8,10 @@ void setup() {
 }
 
 void loop() {
-  delay(2000);  // the DHT22 can measure only every 2 s
+  delay(2000); 
   float temp = dht.readTemperature();
   float hum = dht.readHumidity();
-  if (isnan(temp) || isnan(hum)) {  // nan = no answer from the sensor
+  if (isnan(temp) || isnan(hum)) {
     Serial.println("DHT22 not answering: check the wires");
     return;
   }

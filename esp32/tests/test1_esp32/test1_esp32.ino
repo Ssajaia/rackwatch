@@ -1,5 +1,4 @@
-// Test 1: is the ESP32 connected? Prints a line every second and blinks the blue LED.
-const int LED_PIN = 2;  // blue LED on most ESP32 boards
+const int LED_PIN = 2;
 
 void setup() {
   Serial.begin(115200);  // the Serial Monitor must use 115200 too
@@ -9,9 +8,9 @@ void setup() {
 }
 
 void loop() {
-  digitalWrite(LED_PIN, HIGH);  // LED on
+  digitalWrite(LED_PIN, HIGH);
   delay(500);
-  digitalWrite(LED_PIN, LOW);   // LED off
+  digitalWrite(LED_PIN, LOW);
   delay(500);
   Serial.println("Running for " + String(millis() / 1000) + " s");
 }
