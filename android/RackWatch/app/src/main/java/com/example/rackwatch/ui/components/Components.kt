@@ -2,6 +2,7 @@ package com.example.rackwatch.ui.components
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -35,9 +36,11 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-val CardShape = RoundedCornerShape(16.dp)
+private val CardShape = RoundedCornerShape(16.dp)
+private val TimeFormat = SimpleDateFormat("HH:mm:ss", Locale.getDefault())
 
-// What the status banner shows. live = the values on the screen are current.
+fun formatTime(millis: Long): String = TimeFormat.format(Date(millis))
+
 enum class RoomState(val label: String, val color: Color, val live: Boolean) {
     NORMAL("Normal", Normal, true),
     WARNING("Warning", Warning, true),
@@ -46,15 +49,18 @@ enum class RoomState(val label: String, val color: Color, val live: Boolean) {
     NO_CONNECTION("No connection", Offline, false),
 }
 
-fun roomState(status: Status?, lastAnswer: Long, now: Long) = when {
-    status == null || now - lastAnswer > 10_000 -> RoomState.NO_CONNECTION
-    !status.online -> RoomState.BOARD_OFFLINE
-    status.state == "critical" -> RoomState.CRITICAL
-    status.state == "warning" -> RoomState.WARNING
-    else -> RoomState.NORMAL
+fun roomState(status: Status?, lastAnswer: Long, now: Long): RoomState {
+    return when {
+        status == null -> RoomState.NO_CONNECTION
+        now - lastAnswer > 10_000 -> RoomState.NO_CONNECTION
+        !status.online -> RoomState.BOARD_OFFLINE
+        status.state == "critical" -> RoomState.CRITICAL
+        status.state == "warning" -> RoomState.WARNING
+        else -> RoomState.NORMAL
+    }
 }
 
-// The current time, updated every second, for the 10 s "offline" check
+// Ticks every second, so the screens notice when the server stops answering
 @Composable
 fun rememberNow(): Long {
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
@@ -67,20 +73,39 @@ fun rememberNow(): Long {
     return now
 }
 
-// Title at the top of each screen
 @Composable
-fun ScreenHeader(title: String, subtitle: String) {
+fun ScreenHeader(title: String, subtitle: String? = null) {
     Column(Modifier.padding(top = 8.dp, bottom = 4.dp)) {
         Text(title, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
-        Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (subtitle != null) NoteText(subtitle)
     }
 }
 
-// The big colored card at the top of the dashboard
+@Composable
+fun NoteText(text: String, modifier: Modifier = Modifier) {
+    Text(
+        text = text,
+        modifier = modifier,
+        style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+}
+
+@Composable
+fun SurfaceCard(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
+    Card(
+        modifier = modifier,
+        shape = CardShape,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        content = content,
+    )
+}
+
 @Composable
 fun StatusBanner(state: RoomState, hint: String) {
     Card(
-        Modifier.fillMaxWidth(), shape = CardShape,
+        modifier = Modifier.fillMaxWidth(),
+        shape = CardShape,
         colors = CardDefaults.cardColors(containerColor = state.color, contentColor = Color.White),
     ) {
         Column(Modifier.padding(20.dp)) {
@@ -90,10 +115,9 @@ fun StatusBanner(state: RoomState, hint: String) {
     }
 }
 
-// One value, e.g. "Temperature 24.6 °C"
 @Composable
 fun ValueCard(title: String, value: String, color: Color, modifier: Modifier = Modifier) {
-    Card(modifier, shape = CardShape, colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+    SurfaceCard(modifier) {
         Column(Modifier.padding(16.dp)) {
             Text(title, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Text(value, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, color = color)
@@ -104,17 +128,20 @@ fun ValueCard(title: String, value: String, color: Color, modifier: Modifier = M
 @Composable
 fun AlertCard(alert: Alert) {
     val color = if (alert.critical) Critical else Warning
-    Card(Modifier.fillMaxWidth(), shape = CardShape, colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
-        Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+    val level = if (alert.critical) "Critical" else "Warning"
+
+    SurfaceCard(Modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier.padding(16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
             Icon(Icons.Filled.Warning, contentDescription = null, tint = color)
             Column(Modifier.weight(1f)) {
                 Text(alert.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                Text(if (alert.critical) "Critical" else "Warning", style = MaterialTheme.typography.bodyMedium, color = color)
+                Text(level, style = MaterialTheme.typography.bodyMedium, color = color)
             }
-            Text(TimeFormat.format(Date(alert.time)), style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
+            NoteText(formatTime(alert.time))
         }
     }
 }
-
-private val TimeFormat = SimpleDateFormat("HH:mm:ss", Locale.getDefault())

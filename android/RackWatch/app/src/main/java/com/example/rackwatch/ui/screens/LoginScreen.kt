@@ -64,52 +64,73 @@ fun LoginScreen(settings: AppSettings) {
         }
     }
 
-    // Android 17+: a test server on the local Wi-Fi (http://...) needs the local network permission
-    val localNetwork = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { signIn() }
+    // Android 17+ asks the user before the app can reach a server in the local network
+    val localNetwork = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+        signIn()
+    }
+
+    fun onSignInClick() {
+        if (Build.VERSION.SDK_INT >= 37 && server.trim().startsWith("http://")) {
+            localNetwork.launch("android.permission.ACCESS_LOCAL_NETWORK")
+        } else {
+            signIn()
+        }
+    }
 
     Column(
-        Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState()).padding(24.dp),
+        modifier = Modifier
+            .fillMaxSize()
+            .safeDrawingPadding()
+            .verticalScroll(rememberScrollState())
+            .padding(24.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically),
     ) {
         Text("RackWatch", style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Bold)
         Text(
-            "Server room monitoring", Modifier.padding(bottom = 12.dp),
-            style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            text = "Server room monitoring",
+            modifier = Modifier.padding(bottom = 12.dp),
+            style = MaterialTheme.typography.titleMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+
+        OutlinedTextField(
+            value = user,
+            onValueChange = { user = it },
+            modifier = Modifier.fillMaxWidth(),
+            label = { Text("User name") },
+            singleLine = true,
         )
         OutlinedTextField(
-            value = user, onValueChange = { user = it }, modifier = Modifier.fillMaxWidth(),
-            label = { Text("User name") }, singleLine = true,
-        )
-        OutlinedTextField(
-            value = password, onValueChange = { password = it }, modifier = Modifier.fillMaxWidth(),
-            label = { Text("Password") }, singleLine = true,
+            value = password,
+            onValueChange = { password = it },
+            modifier = Modifier.fillMaxWidth(),
+            label = { Text("Password") },
+            singleLine = true,
             visualTransformation = PasswordVisualTransformation(),
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
         )
         if (showServer) {
             OutlinedTextField(
-                value = server, onValueChange = { server = it }, modifier = Modifier.fillMaxWidth(),
-                label = { Text("Server address") }, singleLine = true,
+                value = server,
+                onValueChange = { server = it },
+                modifier = Modifier.fillMaxWidth(),
+                label = { Text("Server address") },
+                singleLine = true,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
             )
         }
-        if (error.isNotEmpty()) Text(error, color = MaterialTheme.colorScheme.error)
+        if (error.isNotEmpty()) {
+            Text(error, color = MaterialTheme.colorScheme.error)
+        }
+
         Button(
-            onClick = {
-                if (Build.VERSION.SDK_INT >= 37 && server.trim().startsWith("http://")) {
-                    localNetwork.launch("android.permission.ACCESS_LOCAL_NETWORK")
-                } else {
-                    signIn()
-                }
-            },
-            modifier = Modifier.fillMaxWidth().height(52.dp),
+            onClick = { onSignInClick() },
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(52.dp),
             enabled = !busy && user.isNotBlank() && password.isNotEmpty(),
-        ) { Text(if (busy) "Connecting..." else "Sign in") }
-        if (busy) {
-            Text(
-                "The free server can need up to a minute to wake up.",
-                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+        ) {
+            Text(if (busy) "Connecting..." else "Sign in")
         }
         TextButton(onClick = { showServer = !showServer }) {
             Text(if (showServer) "Hide server address" else "Change server address")

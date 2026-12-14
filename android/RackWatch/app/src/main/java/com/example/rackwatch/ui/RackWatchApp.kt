@@ -29,11 +29,14 @@ import com.example.rackwatch.ui.screens.DashboardScreen
 import com.example.rackwatch.ui.screens.LoginScreen
 import com.example.rackwatch.ui.screens.SettingsScreen
 
-// The sign-in screen, or the 4 tabs after signing in
 @Composable
 fun RackWatchApp(settings: AppSettings) {
     val signedIn by BoardRepository.signedIn.collectAsState()
-    if (signedIn) MainTabs(settings) else LoginScreen(settings)
+    if (signedIn) {
+        MainTabs(settings)
+    } else {
+        LoginScreen(settings)
+    }
 }
 
 private enum class Tab(val label: String, val icon: ImageVector) {
@@ -46,21 +49,26 @@ private enum class Tab(val label: String, val icon: ImageVector) {
 @Composable
 private fun MainTabs(settings: AppSettings) {
     var tab by rememberSaveable { mutableStateOf(Tab.DASHBOARD) }
+
     Scaffold(
         bottomBar = {
             NavigationBar {
-                Tab.entries.forEach {
+                for (item in Tab.entries) {
                     NavigationBarItem(
-                        selected = tab == it,
-                        onClick = { tab = it },
-                        icon = { Icon(it.icon, contentDescription = null) },
-                        label = { Text(it.label) },
+                        selected = tab == item,
+                        onClick = { tab = item },
+                        icon = { Icon(item.icon, contentDescription = null) },
+                        label = { Text(item.label) },
                     )
                 }
             }
         },
     ) { padding ->
-        Box(Modifier.fillMaxSize().padding(padding)) {
+        Box(
+            Modifier
+                .fillMaxSize()
+                .padding(padding)
+        ) {
             when (tab) {
                 Tab.DASHBOARD -> DashboardScreen(onSeeAlerts = { tab = Tab.ALERTS })
                 Tab.ALERTS -> AlertsScreen()

@@ -27,6 +27,7 @@ import com.example.rackwatch.ui.components.RoomState
 import com.example.rackwatch.ui.components.ScreenHeader
 import com.example.rackwatch.ui.components.StatusBanner
 import com.example.rackwatch.ui.components.ValueCard
+import com.example.rackwatch.ui.components.formatTime
 import com.example.rackwatch.ui.components.rememberNow
 import com.example.rackwatch.ui.components.roomState
 import com.example.rackwatch.ui.theme.Active
@@ -40,58 +41,92 @@ fun DashboardScreen(onSeeAlerts: () -> Unit) {
     val lastAnswer by BoardRepository.lastAnswer.collectAsState()
     val alerts by BoardRepository.alerts.collectAsState()
     val state = roomState(status, lastAnswer, rememberNow())
-    val s = status
+
+    val temp = status?.temp
+    val hum = status?.hum
+    val vent = status?.vent == true
+    val power = status?.power != false
+    val flame = status?.flame == true
+    val leak = status?.leak == true
+    val tempText = if (temp == null) "—" else "%.1f °C".format(temp)
+    val humText = if (hum == null) "—" else "%.0f %%".format(hum)
+
+    // same limits as on the board
     val normal = MaterialTheme.colorScheme.onSurface
+    val tempColor = when {
+        temp == null -> normal
+        temp > 30 -> Critical
+        temp > 27 -> Warning
+        else -> normal
+    }
+    val humColor = if (hum != null && (hum < 30 || hum > 60)) Warning else normal
+    val ventColor = if (vent) Active else normal
+    val powerColor = if (power) Normal else Critical
 
     Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         ScreenHeader("RackWatch", "Server room · ${BoardRepository.user}")
-        StatusBanner(state, hint(state, s))
+        StatusBanner(state, hint(state, status, lastAnswer))
 
-        // Old values are faded while they are not live
-        Column(Modifier.alpha(if (state.live) 1f else 0.5f), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            val temp = s?.temp
-            val hum = s?.hum
+        val alpha = if (state.live) 1f else 0.5f
+        Column(Modifier.alpha(alpha), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                ValueCard("Temperature", temp?.let { "%.1f °C".format(it) } ?: "—",
-                    when { temp == null -> normal; temp > 30 -> Critical; temp > 27 -> Warning; else -> normal }, Modifier.weight(1f))
-                ValueCard("Humidity", hum?.let { "%.0f %%".format(it) } ?: "—",
-                    if (hum != null && (hum < 30 || hum > 60)) Warning else normal, Modifier.weight(1f))
+                ValueCard("Temperature", tempText, tempColor, Modifier.weight(1f))
+                ValueCard("Humidity", humText, humColor, Modifier.weight(1f))
             }
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                ValueCard("Ventilation", onOff(s?.vent == true), if (s?.vent == true) Active else normal, Modifier.weight(1f))
-                ValueCard("Server power", onOff(s?.power != false), if (s?.power == false) Critical else Normal, Modifier.weight(1f))
+                ValueCard("Ventilation", onOff(vent), ventColor, Modifier.weight(1f))
+                ValueCard("Server power", onOff(power), powerColor, Modifier.weight(1f))
             }
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                ValueCard("Fire", detected(s?.flame == true), okColor(s?.flame == true), Modifier.weight(1f))
-                ValueCard("Water leak", detected(s?.leak == true), okColor(s?.leak == true), Modifier.weight(1f))
+                ValueCard("Fire", detected(flame), dangerColor(flame), Modifier.weight(1f))
+                ValueCard("Water leak", detected(leak), dangerColor(leak), Modifier.weight(1f))
             }
         }
 
-        alerts.firstOrNull()?.let { latest ->
-            Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("Latest alert", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                TextButton(onClick = onSeeAlerts) { Text("See all") }
+        val latest = alerts.firstOrNull()
+        if (latest != null) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = "Latest alert",
+                    modifier = Modifier.weight(1f),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                )
+                TextButton(onClick = onSeeAlerts) {
+                    Text("See all")
+                }
             }
             AlertCard(latest)
         }
     }
 }
 
-private fun hint(state: RoomState, s: Status?) = when (state) {
-    RoomState.NO_CONNECTION -> "Can't reach the RackWatch server. Check the internet connection."
-    RoomState.BOARD_OFFLINE -> s?.age?.let { "No data from the board for ${duration(it)}" } ?: "The board hasn't sent any data yet"
-    else -> "Live data from the board"
+private fun hint(state: RoomState, status: Status?, lastAnswer: Long): String {
+    if (state == RoomState.NO_CONNECTION) return "No answer from the server"
+    if (state != RoomState.BOARD_OFFLINE) return "Updated ${formatTime(lastAnswer)}"
+    val age = status?.age ?: return "No data from the board yet"
+    return "Last data ${duration(age)} ago"
 }
 
-private fun duration(seconds: Double) = when {
-    seconds < 60 -> "${seconds.toInt()} s"
-    seconds < 3600 -> "${(seconds / 60).toInt()} min"
-    else -> "${(seconds / 3600).toInt()} h"
+private fun duration(seconds: Double): String {
+    if (seconds < 60) return "${seconds.toInt()} s"
+    if (seconds < 3600) return "${(seconds / 60).toInt()} min"
+    return "${(seconds / 3600).toInt()} h"
 }
 
-private fun onOff(on: Boolean) = if (on) "On" else "Off"
-private fun detected(yes: Boolean) = if (yes) "Detected" else "OK"
-private fun okColor(danger: Boolean): Color = if (danger) Critical else Normal
+private fun onOff(on: Boolean): String = if (on) "On" else "Off"
+
+private fun detected(found: Boolean): String = if (found) "Detected" else "OK"
+
+private fun dangerColor(found: Boolean): Color = if (found) Critical else Normal

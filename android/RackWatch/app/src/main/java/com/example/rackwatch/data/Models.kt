@@ -2,11 +2,8 @@ package com.example.rackwatch.data
 
 import org.json.JSONObject
 
-// GET /status from the RackWatch server: the board's last status, plus "online" and "age", e.g.
-// {"temp":24.6,"hum":45,"flame":false,"leak":false,"vent":false,"power":true,"state":"normal",
-//  "alerts":[{"id":1,"type":"fire","level":"critical"}],"online":true,"age":0.8}
 data class Status(
-    val temp: Double?,
+    val temp: Double?,  // null on a sensor error
     val hum: Double?,
     val flame: Boolean,
     val leak: Boolean,
@@ -14,40 +11,63 @@ data class Status(
     val power: Boolean,
     val state: String,
     val alerts: List<Alert>,
-    val online: Boolean,  // the board sent data in the last 10 s
-    val age: Double?,     // seconds since the board's last data, null = never
+    val online: Boolean,
+    val age: Double?,  // seconds since the board's last data
 ) {
     companion object {
-        fun parse(json: String) = JSONObject(json).run {
-            val list = optJSONArray("alerts")
-            Status(
-                temp = number("temp"), hum = number("hum"),
-                flame = optBoolean("flame"), leak = optBoolean("leak"), vent = optBoolean("vent"),
-                power = optBoolean("power", true), state = optString("state", "normal"),
-                alerts = List(list?.length() ?: 0) { Alert.parse(list!!.getJSONObject(it)) },
-                online = optBoolean("online", true), age = number("age"),
+        fun parse(text: String): Status {
+            val json = JSONObject(text)
+            val alerts = mutableListOf<Alert>()
+            val list = json.optJSONArray("alerts")
+            if (list != null) {
+                for (i in 0 until list.length()) {
+                    alerts.add(Alert.parse(list.getJSONObject(i)))
+                }
+            }
+
+            return Status(
+                temp = numberOrNull(json, "temp"),
+                hum = numberOrNull(json, "hum"),
+                flame = json.optBoolean("flame"),
+                leak = json.optBoolean("leak"),
+                vent = json.optBoolean("vent"),
+                power = json.optBoolean("power", true),
+                state = json.optString("state", "normal"),
+                alerts = alerts,
+                online = json.optBoolean("online", true),
+                age = numberOrNull(json, "age"),
             )
         }
     }
 }
 
-// One alert from the board's list. id counts up from 1 since the board started.
-data class Alert(val id: Int, val type: String, val level: String, val time: Long = System.currentTimeMillis()) {
-    val critical get() = level == "critical"
-    val title get() = when (type) {
-        "fire" -> "Fire"
-        "leak" -> "Water leak"
-        "heat" -> "High temperature"
-        "humidity" -> "Humidity out of range"
-        "sensor_fault" -> "Sensor error"
-        "emergency_stop" -> "Emergency stop"
-        else -> type
-    }
+data class Alert(
+    val id: Int,
+    val type: String,
+    val level: String,
+    val time: Long = System.currentTimeMillis(),
+) {
+    val critical: Boolean
+        get() = level == "critical"
+
+    val title: String
+        get() = when (type) {
+            "fire" -> "Fire"
+            "leak" -> "Water leak"
+            "heat" -> "High temperature"
+            "humidity" -> "Humidity out of range"
+            "sensor_fault" -> "Sensor error"
+            "emergency_stop" -> "Emergency stop"
+            else -> type
+        }
 
     companion object {
-        fun parse(json: JSONObject) = Alert(json.optInt("id"), json.getString("type"), json.getString("level"))
+        fun parse(json: JSONObject): Alert {
+            return Alert(json.optInt("id"), json.getString("type"), json.getString("level"))
+        }
     }
 }
 
-// null for a missing value or "temp":null (sensor error)
-private fun JSONObject.number(key: String): Double? = if (isNull(key)) null else getDouble(key)
+private fun numberOrNull(json: JSONObject, key: String): Double? {
+    return if (json.isNull(key)) null else json.getDouble(key)
+}

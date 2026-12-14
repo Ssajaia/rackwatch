@@ -2,18 +2,27 @@ package com.example.rackwatch.data
 
 import android.content.Context
 
-// The RackWatch server on Render. Put your own address here before building the app.
+// Your server on Render
 const val DEFAULT_SERVER = "https://your-app.onrender.com"
 
-// Kept between app starts: the server address and the last user name (never the password)
 class AppSettings(context: Context) {
     private val prefs = context.getSharedPreferences("rackwatch", Context.MODE_PRIVATE)
 
     var server: String
         get() = prefs.getString("server", null) ?: DEFAULT_SERVER
-        set(value) = prefs.edit().apply { if (value == DEFAULT_SERVER) remove("server") else putString("server", value) }.apply()
+        set(value) {
+            val editor = prefs.edit()
+            if (value == DEFAULT_SERVER) {
+                editor.remove("server")  // not stored, so a new DEFAULT_SERVER still applies
+            } else {
+                editor.putString("server", value)
+            }
+            editor.apply()
+        }
 
     var user: String
         get() = prefs.getString("user", null) ?: ""
-        set(value) = prefs.edit().putString("user", value).apply()
+        set(value) {
+            prefs.edit().putString("user", value).apply()
+        }
 }
